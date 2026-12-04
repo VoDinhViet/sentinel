@@ -123,6 +123,32 @@ jobs:
     mysql: { host: 127.0.0.1, user: backup, password: "${MYSQL_PWD}", database: shop, tables: [events], where: "is_bot=0" }
 ```
 
+### Ghi dump ra file theo ngày (`dump_dir`)
+
+Mặc định dump database chỉ nằm trong repository restic, nên muốn đọc lại phải có `restic` và mật khẩu. Khối `dump_dir:` làm mọi job `postgres`, `mysql`, `mongodb` ghi thêm dump thành **file thường** trong thư mục theo ngày, mở và nạp lại được mà không cần restic:
+
+```yaml
+dump_dir:
+  path: /srv/dumps               # đường dẫn tuyệt đối; tạo sẵn với đúng chủ sở hữu, nhóm và quyền
+  keep: 14                       # giữ bao nhiêu thư mục ngày cho mỗi job (mặc định 14)
+  timezone: Asia/Ho_Chi_Minh     # múi giờ đặt tên ngày (mặc định: giờ của máy)
+```
+
+Cấu trúc: `<path>/<YYYY-MM-DD>/<job>/<file>`:
+
+| Loại job | File | Nạp lại |
+|---|---|---|
+| `mysql` | `<database>.sql.gz` | `gzip -dc <database>.sql.gz \| mysql <database>` |
+| `postgres` | `<database>.dump` | `pg_restore --clean --if-exists -d <database> <database>.dump` |
+| `mongodb` | `<database>.archive.gz` | `mongorestore --drop --gzip --archive=<database>.archive.gz --nsInclude '<database>.*'` |
+
+- **Dump chỉ chạy một lần.** Sentinel ghi file trước, rồi restic đọc lại chính file đó (`gzip -dc` hoặc `cat`), nên database không bị dump hai lần. Không có `gzip` trên máy thì restic tự dump như cũ.
+- **Không bao giờ có file dở.** Dump ghi vào `<file>.partial`, chỉ đổi tên khi công cụ dump thoát thành công; với MySQL còn phải có dòng `-- Dump completed` ở cuối. Dump lỗi thì xoá `.partial`, và backup restic của job vẫn chạy. Chạy lại trong cùng ngày thì file mới ghi đè file cũ.
+- **Dọn bản cũ** sau mỗi lần ghi thành công: giữ `keep` thư mục ngày mới nhất *của riêng job đó*, nên job lỗi nhiều ngày không làm mất bản tốt cuối cùng. Chỉ xoá thư mục dạng `YYYY-MM-DD/<job>`, không đụng thứ khác trong `path`.
+- **File không mã hoá.** Bảo vệ bằng quyền thư mục (tạo `path` với nhóm chỉ đọc, ví dụ `install -d -m 2750 -o root -g <nhóm> /srv/dumps`; với `UMask=0027` của unit, file ghi ra có quyền `0640`) và mã hoá đĩa ở máy nhận.
+- Lần chạy này ghi trong lịch sử với repository tên `dump_dir` và không có snapshot (`backup run`, `status`). `backup list` và `backup restore` chỉ nói về restic. `sentinel doctor` kiểm thư mục này, và daemon cảnh báo khi ổ chứa nó gần đầy.
+- Job `files` không bị ảnh hưởng.
+
 ### Google Drive
 
 Chạy bằng root (vì service chạy bằng root):

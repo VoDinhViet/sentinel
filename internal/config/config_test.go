@@ -628,3 +628,49 @@ jobs:
 		})
 	}
 }
+
+func TestDumpDirSettings(t *testing.T) {
+	const template = `
+repositories: { local: { url: /srv/restic/repo, password: p } }
+%s
+jobs:
+  - name: a
+    type: files
+    paths: [/a]
+    repositories: [local]
+`
+	cases := []struct {
+		name    string
+		block   string
+		wantErr string
+	}{
+		{name: "off"},
+		{name: "path only", block: "dump_dir: { path: /srv/dumps }"},
+		{name: "all keys", block: "dump_dir: { path: /srv/dumps, keep: 7, timezone: UTC }"},
+		{name: "relative path", block: "dump_dir: { path: dumps }", wantErr: "must be an absolute path"},
+		{name: "negative keep", block: "dump_dir: { path: /srv/dumps, keep: -1 }", wantErr: "must be at least 1"},
+		{name: "unknown zone", block: "dump_dir: { path: /srv/dumps, timezone: Mars/Olympus }", wantErr: "unknown time zone"},
+		{name: "root", block: "dump_dir: { path: / }", wantErr: "overlaps the local repository"},
+		{name: "inside a repository", block: "dump_dir: { path: /srv/restic/repo/dumps }", wantErr: "overlaps the local repository"},
+		{name: "beside a repository", block: "dump_dir: { path: /srv/restic/dumps }"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte(fmt.Sprintf(template, tc.block)))
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Errorf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Errorf("error = %v, want one containing %q", err, tc.wantErr)
+			case tc.wantErr == "" && cfg.DumpDir.On() != (tc.block != ""):
+				t.Errorf("On() = %v for %q", cfg.DumpDir.On(), tc.block)
+			}
+		})
+	}
+	if got := (DumpDir{Path: "/d"}).Kept(); got != DefaultDumpKeep {
+		t.Errorf("default keep = %d", got)
+	}
+	if got := (DumpDir{Path: "/d", Keep: 3}).Kept(); got != 3 {
+		t.Errorf("keep = %d", got)
+	}
+}

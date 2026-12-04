@@ -59,5 +59,10 @@ linters:
       # shell (see the go-backend rules); the arguments are built by Sentinel, and the binary is the one on PATH.
       # The detached backup starts Sentinel itself (os.Executable) the same way.
       - linters: [gosec]
-        path: (internal/(restic/client|engine/probe)|app/detach)\.go
+        path: (internal/(restic/client|engine/probe|backup/dumpdir)|app/detach)\.go
         text: "G204"
+      # gosec G302: a dump file is 0640 on purpose, so the group of the dump directory (the account that copies
+      # the dumps to another machine) can read it; the mode of the folder keeps everyone else out.
+      - linters: [gosec]
+        path: internal/backup/dumpdir\.go
+        text: "G302"

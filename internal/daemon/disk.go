@@ -59,7 +59,7 @@ func diskTask(cfg *config.Config, alerts *alert.Manager) []Task {
 }
 
 // watchedVolumes lists what the daemon writes to: the state database, the restic cache, every local
-// repository, and the paths of disk.paths.
+// repository, the dump directory, and the paths of disk.paths.
 func watchedVolumes(cfg *config.Config) []diskVolume {
 	volumes := []diskVolume{{Path: filepath.Dir(cfg.StorePath), Holds: "state database"}}
 	if cacheDir := resticCacheDir(); cacheDir != "" {
@@ -69,6 +69,9 @@ func watchedVolumes(cfg *config.Config) []diskVolume {
 		if dir, ok := localRepositoryDir(cfg.Repositories[name].URL); ok {
 			volumes = append(volumes, diskVolume{Path: dir, Holds: "repository " + name})
 		}
+	}
+	if cfg.DumpDir.On() {
+		volumes = append(volumes, diskVolume{Path: cfg.DumpDir.Path, Holds: "dump directory"})
 	}
 	for _, path := range cfg.Disk.Paths {
 		volumes = append(volumes, diskVolume{Path: path, Holds: "disk.paths", Explicit: true})

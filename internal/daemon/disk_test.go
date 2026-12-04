@@ -99,13 +99,14 @@ func TestWatchedVolumes(t *testing.T) {
 			"local":  {URL: "local:/mnt/backup"},
 			"gdrive": {URL: "rclone:gdrive:backups"},
 		},
-		Disk: config.DiskSettings{Paths: []string{"/data"}},
+		DumpDir: config.DumpDir{Path: "/srv/dumps"},
+		Disk:    config.DiskSettings{Paths: []string{"/data"}},
 	}
 	var got []string
 	for _, volume := range watchedVolumes(cfg) {
 		got = append(got, volume.Path)
 	}
-	want := []string{"/var/lib/sentinel", "/cache/restic", "/srv/repo", "/mnt/backup", "/data"}
+	want := []string{"/var/lib/sentinel", "/cache/restic", "/srv/repo", "/mnt/backup", "/srv/dumps", "/data"}
 	if !slices.Equal(got, want) {
 		t.Errorf("watched = %v, want %v", got, want)
 	}

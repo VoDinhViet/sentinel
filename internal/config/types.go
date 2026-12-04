@@ -23,6 +23,8 @@ type Config struct {
 	VerifySchedule string                `yaml:"verify_schedule"`
 	// PruneSchedule is when the data that forgotten snapshots held is removed from each repository.
 	PruneSchedule string `yaml:"prune_schedule"`
+	// DumpDir also writes the dump of every database job as a plain file in a folder per day.
+	DumpDir DumpDir `yaml:"dump_dir"`
 	// Resources limits how much of the server a backup may take.
 	Resources Resources `yaml:"resources"`
 	// ShutdownWait is how long the daemon lets running backups finish when it is stopped.
@@ -34,6 +36,40 @@ type Config struct {
 	// from YAML. restic and the dump tools get every value of the config explicitly, so they do not
 	// inherit these (see restic.Client.DropEnv): a notifier token is not theirs to see.
 	EnvRefs []string `yaml:"-"`
+}
+
+// DefaultDumpKeep is how many dated folders a job keeps in the dump directory when keep is not set.
+const DefaultDumpKeep = 14
+
+// DumpDir makes every database job write its dump as a file that loads back without restic, at
+// <Path>/<YYYY-MM-DD>/<job>/<file>, besides the restic repositories of the job. It is off when Path is
+// empty. Files are not encrypted: the folder's permissions are what protects them.
+type DumpDir struct {
+	Path string `yaml:"path" validate:"omitempty,abspath"`
+	// Keep is how many dated folders of each job stay; older ones are removed after a successful run.
+	Keep int `yaml:"keep" validate:"omitempty,gte=1"`
+	// Timezone names the day of a folder (an IANA name, e.g. Asia/Ho_Chi_Minh); empty means the
+	// time zone of this machine.
+	Timezone string `yaml:"timezone"`
+}
+
+// On says the dump directory is in use.
+func (d DumpDir) On() bool { return d.Path != "" }
+
+// Kept is how many dated folders of a job are kept.
+func (d DumpDir) Kept() int {
+	if d.Keep == 0 {
+		return DefaultDumpKeep
+	}
+	return d.Keep
+}
+
+// Location is the time zone that names the day of a folder.
+func (d DumpDir) Location() (*time.Location, error) {
+	if d.Timezone == "" {
+		return time.Local, nil
+	}
+	return time.LoadLocation(d.Timezone)
 }
 
 // Resources keeps backups from starving the services on the server. The defaults are the

@@ -268,3 +268,39 @@ func TestFleetFindingWarnsOfATokenSentOverPlainHTTPToAnotherMachine(t *testing.T
 		})
 	}
 }
+
+func TestDumpDirFindings(t *testing.T) {
+	exists := t.TempDir()
+	cases := []struct {
+		name     string
+		path     string
+		wantErr  bool
+		wantWarn bool
+	}{
+		{name: "writable folder", path: exists},
+		{name: "missing folder", path: filepath.Join(exists, "later"), wantErr: true, wantWarn: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{DumpDir: config.DumpDir{Path: tc.path, Keep: 3}}
+			findings := DumpDirFindings(cfg)
+			got := findings[0]
+			if got.Name != "dump_dir" || (got.Err != nil) != tc.wantErr || got.Warn != tc.wantWarn {
+				t.Errorf("finding = %+v", got)
+			}
+			if tc.wantErr && got.Hint == "" {
+				t.Error("a missing folder must say how to create it")
+			}
+		})
+	}
+	file := filepath.Join(exists, "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DumpDirFindings(&config.Config{DumpDir: config.DumpDir{Path: file}})[0]; got.Err == nil || got.Warn {
+		t.Errorf("a file is not a dump directory: %+v", got)
+	}
+	if entries, _ := os.ReadDir(exists); len(entries) != 1 {
+		t.Errorf("the check must not leave files behind: %v", entries)
+	}
+}

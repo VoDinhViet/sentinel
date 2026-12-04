@@ -39,6 +39,15 @@ repositories:
     url: "rclone:gdrive:backups/web-01"           # "gdrive" is a remote created with `rclone config`
     password: "${RESTIC_PASSWORD}"
 
+# Also write the dump of every database job (postgres, mysql, mongodb) as a plain file at
+# <path>/<YYYY-MM-DD>/<job>/<file> that loads back without restic: <db>.sql.gz, <db>.dump or
+# <db>.archive.gz. The database is dumped once; restic reads the file. The files are not encrypted:
+# create the folder first with the owner, group and mode that may read them.
+# dump_dir:
+#   path: /srv/dumps
+#   keep: 14                      # dated folders kept per job (default 14)
+#   timezone: Asia/Ho_Chi_Minh    # names the day of a folder (default: this machine's)
+
 # A job that leaves out schedule, repositories or retention takes them from here.
 # Schedules: "daily 02:00", "weekly sun 03:00", "monthly 1 04:00", "hourly :15", "every 6h",
 # "manual" (only run by hand), or a cron expression such as "0 2 * * *" (server time).

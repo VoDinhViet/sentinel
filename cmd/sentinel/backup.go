@@ -162,7 +162,11 @@ func printRuns(out io.Writer, runs []store.BackupRun) {
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "REPOSITORY\tRESULT\tSNAPSHOT\tADDED\tDURATION")
 	for _, run := range runs {
-		fmt.Fprintf(table, "%s\t%s\t%.8s\t%s\t%s\n", run.Repository, run.Summary(), run.SnapshotID,
+		snapshot := "-" // a run into the dump directory makes a file, not a snapshot
+		if run.SnapshotID != "" {
+			snapshot = run.SnapshotID[:min(8, len(run.SnapshotID))]
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", run.Repository, run.Summary(), snapshot,
 			backup.HumanBytes(run.BytesAdded), run.FinishedAt.Sub(run.StartedAt).Round(time.Second))
 	}
 	table.Flush()

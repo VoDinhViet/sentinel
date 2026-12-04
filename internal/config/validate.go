@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 func (c *Config) validate() error {
 	errs := fieldErrors(c)
 	errs = append(errs, c.repositoryErrors()...)
+	errs = append(errs, c.dumpDirErrors()...)
 	errs = append(errs, c.jobErrors()...)
 	errs = append(errs, c.scheduleErrors()...)
 	errs = append(errs, c.uptimeErrors()...)
@@ -37,6 +39,36 @@ func (c *Config) repositoryErrors() []error {
 		}
 	}
 	return errs
+}
+
+// dumpDirErrors checks what the tags of DumpDir cannot: the time zone exists, and the folder does not
+// overlap a local repository (a prune of one must never reach the other, and dated folders must not
+// end up inside restic's own).
+func (c *Config) dumpDirErrors() []error {
+	if !c.DumpDir.On() {
+		return nil
+	}
+	var errs []error
+	if _, err := c.DumpDir.Location(); err != nil {
+		errs = append(errs, fmt.Errorf("dump_dir.timezone: unknown time zone %q", c.DumpDir.Timezone))
+	}
+	dir := filepath.Clean(c.DumpDir.Path)
+	if dir == string(filepath.Separator) {
+		errs = append(errs, errors.New("dump_dir.path must not be the root directory"))
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Repositories)) {
+		repo := filepath.Clean(c.Repositories[name].URL)
+		if filepath.IsAbs(repo) && (pathWithin(dir, repo) || pathWithin(repo, dir)) {
+			errs = append(errs, fmt.Errorf("dump_dir.path %s overlaps the local repository %q (%s)", dir, name, repo))
+		}
+	}
+	return errs
+}
+
+// pathWithin says child is parent or lies inside it; both are clean absolute paths.
+func pathWithin(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (c *Config) jobErrors() []error {

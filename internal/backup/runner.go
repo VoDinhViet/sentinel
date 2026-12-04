@@ -95,22 +95,30 @@ func (r *Runner) Run(ctx context.Context, job *config.Job) []store.BackupRun {
 	defer cancel()
 
 	var runs []store.BackupRun
+	var dumped *dumpFile // the dump the dump directory got, for the repositories to read instead of dumping again
+	if r.Config != nil && r.Config.DumpDir.On() && job.Type != config.JobFiles {
+		var run store.BackupRun
+		run, dumped = r.runDumpDir(ctx, job)
+		if caller.Err() != nil && !run.Success {
+			run.Error = Stopped
+		}
+		r.record(ctx, run)
+		runs = append(runs, run)
+		if run.Error == Stopped {
+			return runs
+		}
+	}
 	for _, repoName := range job.Repositories {
 		var run store.BackupRun
 		if !slot.held() { // a wait for a locked repository of an earlier repository ended without a slot
-			run = r.runWithoutSlot(ctx, job, repoName, slot)
+			run = r.runWithoutSlot(ctx, job, repoName, slot, dumped)
 		} else {
-			run = r.runOne(ctx, job, repoName, slot)
+			run = r.runOne(ctx, job, repoName, slot, dumped)
 		}
 		if caller.Err() != nil && !run.Success {
 			run.Error = Stopped // the process is shutting down: the run was interrupted, not broken
 		}
-		if r.Store != nil {
-			// Record with a fresh context: a timed-out backup must still be logged.
-			if err := r.Store.RecordBackup(context.WithoutCancel(ctx), run); err != nil {
-				slog.Error("record backup run", "job", job.Name, "error", err)
-			}
-		}
+		r.record(ctx, run)
 		runs = append(runs, run)
 		if run.Error == Stopped {
 			break // stopping a job stops it for the repositories that are left too
@@ -119,19 +127,30 @@ func (r *Runner) Run(ctx context.Context, job *config.Job) []store.BackupRun {
 	return runs
 }
 
+// record writes a run to the store, with a fresh context: a timed-out backup must still be logged.
+func (r *Runner) record(ctx context.Context, run store.BackupRun) {
+	if r.Store == nil {
+		return
+	}
+	if err := r.Store.RecordBackup(context.WithoutCancel(ctx), run); err != nil {
+		slog.Error("record backup run", "job", run.Job, "error", err)
+	}
+}
+
 // runWithoutSlot takes a slot again for a repository whose turn came without one, and fails the run when
 // there is none: a backup never runs outside the limit of max_parallel.
-func (r *Runner) runWithoutSlot(ctx context.Context, job *config.Job, repoName string, slot *heldSlot) store.BackupRun {
+func (r *Runner) runWithoutSlot(ctx context.Context, job *config.Job, repoName string, slot *heldSlot, dumped *dumpFile) store.BackupRun {
 	if err := slot.take(ctx); err != nil {
 		slog.Error("backup failed", "job", job.Name, "repository", repoName, "error", err)
 		return store.BackupRun{Job: job.Name, Repository: repoName, StartedAt: r.now(), FinishedAt: r.now(), Error: fmt.Sprintf("no backup slot: %v", err)}
 	}
-	return r.runOne(ctx, job, repoName, slot)
+	return r.runOne(ctx, job, repoName, slot, dumped)
 }
 
 // runOne backs the job up to one repository. slot is the slot the job holds; runOne gives it up while it
-// waits for a locked repository and takes it again.
-func (r *Runner) runOne(ctx context.Context, job *config.Job, repoName string, slot *heldSlot) store.BackupRun {
+// waits for a locked repository and takes it again. dumped is the dump the dump directory has already
+// written, or nil: restic then reads that file instead of running the dump tool again.
+func (r *Runner) runOne(ctx context.Context, job *config.Job, repoName string, slot *heldSlot, dumped *dumpFile) store.BackupRun {
 	run := store.BackupRun{Job: job.Name, Repository: repoName, StartedAt: r.now()}
 	logger := slog.With("job", job.Name, "repository", repoName)
 	logger.Info("backup started")
@@ -163,6 +182,11 @@ func (r *Runner) runOne(ctx context.Context, job *config.Job, repoName string, s
 		}
 		opts.Command, opts.StdinFilename = dump.Command, dump.Filename
 		client.ExtraEnv = append(client.ExtraEnv, dump.Env...)
+		if dumped != nil {
+			if reread := dumped.readCommand(); reread != nil {
+				opts.Command = reread
+			}
+		}
 	}
 
 	var estimate int64

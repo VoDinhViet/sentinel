@@ -225,7 +225,7 @@ func (d *Daemon) reportRuns(ctx context.Context, jobName string, runs []store.Ba
 		}
 		if run.Success {
 			d.Alerts.Resolve(ctx, key, fmt.Sprintf("Backup %s to %s succeeded", jobName, run.Repository), "")
-			successLines = append(successLines, fmt.Sprintf("%s: snapshot %.8s, +%d bytes", run.Repository, run.SnapshotID, run.BytesAdded))
+			successLines = append(successLines, successLine(run))
 			// The snapshot is safe, but retention failed: warn separately from a failed backup.
 			retentionKey := alert.RetentionKey(jobName, run.Repository)
 			if run.Error != "" {
@@ -242,6 +242,15 @@ func (d *Daemon) reportRuns(ctx context.Context, jobName string, runs []store.Ba
 	if d.Config.Alert.NotifySuccess && len(successLines) > 0 {
 		d.Alerts.Info(ctx, "Backup "+jobName+" completed", strings.Join(successLines, "\n"))
 	}
+}
+
+// successLine is what a notification says about a run that worked: the snapshot a restic repository
+// made, or the file the dump directory wrote (which has no snapshot).
+func successLine(run store.BackupRun) string {
+	if run.SnapshotID == "" {
+		return fmt.Sprintf("%s: %d bytes written", run.Repository, run.BytesAdded)
+	}
+	return fmt.Sprintf("%s: snapshot %.8s, +%d bytes", run.Repository, run.SnapshotID, run.BytesAdded)
 }
 
 // verifyTimeout bounds one `restic check`. restic retries a failing backend for a long time and keeps the

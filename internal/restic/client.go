@@ -83,16 +83,24 @@ func (c *Client) command(args []string) (string, []string) {
 		args = append([]string{"--limit-upload", strconv.Itoa(c.UploadLimitKiB)}, args...)
 	}
 	argv := append([]string{c.bin()}, args...)
-	if !c.LowPriority {
-		return argv[0], argv[1:]
+	if c.LowPriority {
+		argv = WithLowPriority(argv)
 	}
+	return argv[0], argv[1:]
+}
+
+// WithLowPriority wraps argv in `ionice` (best-effort class 7) and `nice` (10) when they are
+// installed, so a backup does not starve the services of the server. Both replace themselves with the
+// command they run, so the process stays the one that gets a signal, and what it starts inherits the
+// priority.
+func WithLowPriority(argv []string) []string {
 	if ionice, err := exec.LookPath("ionice"); err == nil {
 		argv = append([]string{ionice, "-c", "2", "-n", "7"}, argv...)
 	}
 	if nice, err := exec.LookPath("nice"); err == nil {
 		argv = append([]string{nice, "-n", "10"}, argv...)
 	}
-	return argv[0], argv[1:]
+	return argv
 }
 
 func (c *Client) bin() string {

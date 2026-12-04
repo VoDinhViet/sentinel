@@ -153,6 +153,9 @@ func Run(ctx context.Context, cfg *config.Config, configPath string, openStore f
 	findings = append(findings, storeFinding)
 
 	findings = append(findings, repositoryFindings(ctx, cfg)...)
+	if cfg.DumpDir.On() {
+		findings = append(findings, DumpDirFindings(cfg)...)
+	}
 
 	notifierCount := len(notify.FromConfig(cfg.Notifiers))
 	notifierFinding := Finding{Name: "notifiers", Info: fmt.Sprintf("%d configured (test with: sentinel notify test)", notifierCount)}
@@ -293,6 +296,39 @@ func apiTLSFinding(settings config.API, now time.Time) Finding {
 
 // heartbeatFinding warns when nothing outside the server would notice the daemon stopping: its own
 // alerts cannot report that.
+// DumpDirFindings checks the folder the database dumps are written to: it exists, is a directory and can
+// be written, and gzip is there for restic to read a MySQL dump back from it (without gzip restic runs the
+// dump tool a second time, which is only slower).
+func DumpDirFindings(cfg *config.Config) []Finding {
+	path := cfg.DumpDir.Path
+	finding := Finding{Name: "dump_dir", Info: fmt.Sprintf("%s, keeps %d days per job", path, cfg.DumpDir.Kept())}
+	switch info, err := os.Stat(path); {
+	case os.IsNotExist(err):
+		finding.Err, finding.Warn = errors.New("does not exist yet: the first backup creates it owned by the user of the daemon"), true
+		finding.Hint = "create it first with the owner, group and mode that should read the dumps, e.g. install -d -m 2750 -o root -g <group> " + path
+	case err != nil:
+		finding.Err = err
+	case !info.IsDir():
+		finding.Err = errors.New("is not a directory")
+	default:
+		if probe, err := os.CreateTemp(path, ".sentinel-doctor-*"); err != nil {
+			finding.Err = fmt.Errorf("cannot write there: %w", err)
+		} else {
+			_ = probe.Close()           // the probe only proves the folder can be written
+			_ = os.Remove(probe.Name()) // best effort: a left file is only a name
+		}
+	}
+	findings := []Finding{finding}
+	hasMySQL := slices.ContainsFunc(cfg.Jobs, func(job config.Job) bool { return job.Type == config.JobMySQL })
+	if _, err := exec.LookPath("gzip"); err != nil && hasMySQL {
+		findings = append(findings, Finding{
+			Name: "gzip", Warn: true, Err: errors.New("not found in PATH: restic will run the MySQL dump again instead of reading the file"),
+			Hint: "install gzip (apt install gzip)",
+		})
+	}
+	return findings
+}
+
 func heartbeatFinding(cfg *config.Config) Finding {
 	if cfg.Heartbeat.URL != "" {
 		return Finding{Name: "heartbeat", Info: fmt.Sprintf("requested every %s", cfg.Heartbeat.Every)}
