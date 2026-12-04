@@ -269,6 +269,9 @@ func (a *cliApp) newBackupRestoreCmd(choice *repoChoice) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(job.Repositories) == 0 {
+				return fmt.Errorf("job %q has no repository: its dumps are plain files in dump_dir, load them with gzip/mysql/pg_restore/mongorestore (see README)", job.Name)
+			}
 			repoName := job.Repositories[0] // a restore reads one repository: the first unless --repository
 			snapID, loadHint, err := (&backup.Runner{Config: cfg, TrustRestoreTarget: force}).Restore(cmd.Context(), job, repoName, args[1], target)
 			if errors.Is(err, restic.ErrForeignSnapshot) {

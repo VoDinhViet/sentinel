@@ -98,3 +98,42 @@ func TestReportCarriesTheRecentResultsOfEachCheck(t *testing.T) {
 		t.Errorf("recent latency %v, ok %v: oldest first", check.RecentLatencyMs, check.RecentOK)
 	}
 }
+
+func TestReportHidesTheOldRepositoryOfAJobThatNowWritesTheDumpDirectoryAlone(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	at := time.Now().Add(-time.Hour)
+	for _, run := range []store.BackupRun{
+		{Job: "shop", Repository: "local"}, {Job: "shop", Repository: "dump_dir"},
+		{Job: "etc", Repository: "local"}, {Job: "gone", Repository: "local"},
+	} {
+		run.StartedAt, run.FinishedAt, run.Success = at, at, true
+		if err := st.RecordBackup(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config.Config{
+		ServerName: "web-01",
+		DumpDir:    config.DumpDir{Path: "/srv/dumps", Only: true},
+		Jobs: []config.Job{
+			{Name: "shop", Type: config.JobMySQL},
+			{Name: "etc", Type: config.JobFiles, Repositories: []string{"local"}},
+		},
+	}
+	report, err := Build(ctx, cfg, st, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, job := range report.Jobs {
+		got = append(got, job.Job+"/"+job.Repository)
+	}
+	slices.Sort(got)
+	if want := []string{"etc/local", "gone/local", "shop/dump_dir"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %v, want %v", got, want)
+	}
+}

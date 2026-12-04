@@ -674,3 +674,51 @@ jobs:
 		t.Errorf("keep = %d", got)
 	}
 }
+
+func TestDumpDirOnlyKeepsDatabaseJobsOutOfTheDefaultRepositories(t *testing.T) {
+	const template = `
+repositories: { local: { url: /srv/restic/repo, password: p } }
+defaults: { repositories: [local] }
+dump_dir: { path: /srv/dumps, only: %t }
+jobs:
+  - name: shop
+    type: mysql
+    mysql: { database: shop, user: u }
+  - name: kept
+    type: mysql
+    repositories: [local]
+    mysql: { database: kept, user: u }
+  - name: etc
+    type: files
+    paths: [/etc]
+`
+	for _, only := range []bool{false, true} {
+		cfg, err := Parse([]byte(fmt.Sprintf(template, only)))
+		if err != nil {
+			t.Fatalf("only=%v: %v", only, err)
+		}
+		shop, kept, etc := cfg.Jobs[0].Repositories, cfg.Jobs[1].Repositories, cfg.Jobs[2].Repositories
+		wantShop := 1
+		if only {
+			wantShop = 0
+		}
+		if len(shop) != wantShop || len(kept) != 1 || len(etc) != 1 {
+			t.Errorf("only=%v: repositories of shop, kept, etc = %v, %v, %v", only, shop, kept, etc)
+		}
+	}
+}
+
+func TestDumpDirOnlyNeedsNoRepositoryButFilesJobsStillDo(t *testing.T) {
+	const template = `
+dump_dir: { path: /srv/dumps, only: true }
+jobs:
+  - name: %s
+    type: %s
+`
+	if _, err := Parse([]byte(fmt.Sprintf(template, "etc", "files\n    paths: [/etc]"))); err == nil || !strings.Contains(err.Error(), "at least one repository") {
+		t.Errorf("a files job without a repository: error = %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(template, "shop", "mysql\n    mysql: { database: shop, user: u }"))); err != nil {
+		t.Errorf("a database job without a repository: %v", err)
+	}
+}

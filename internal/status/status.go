@@ -4,6 +4,7 @@ package status
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"sentinel/internal/backup"
@@ -136,6 +137,9 @@ func Build(ctx context.Context, cfg *config.Config, st *store.Store, now time.Ti
 		outcomesByJobRepo[key] = append(outcomesByJobRepo[key], run.Outcome())
 	}
 	for _, run := range latestRuns {
+		if leftover(cfg, run) {
+			continue
+		}
 		job := Job{
 			Recent: outcomesByJobRepo[jobRepo{run.Job, run.Repository}],
 			Job:    run.Job, Repository: run.Repository, FinishedAt: run.FinishedAt, Success: run.Success,
@@ -171,4 +175,12 @@ func Build(ctx context.Context, cfg *config.Config, st *store.Store, now time.Ti
 		report.Checks = append(report.Checks, check)
 	}
 	return report, nil
+}
+
+// leftover says the run went into a repository that its job no longer writes to because the job now
+// writes the dump directory alone (dump_dir.only): the old line would never change, so it is not shown.
+func leftover(cfg *config.Config, run store.BackupRun) bool {
+	job, err := cfg.FindJob(run.Job)
+	return err == nil && cfg.DumpDir.Replaces(job) &&
+		run.Repository != backup.DumpDirName && !slices.Contains(job.Repositories, run.Repository)
 }

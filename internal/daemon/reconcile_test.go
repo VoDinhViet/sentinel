@@ -123,3 +123,17 @@ func TestReconcileIsAMinuteTask(t *testing.T) {
 	}
 	t.Error("no reconcile-backups task")
 }
+
+func TestReconcileReportsADumpDirRunOfADatabaseJobWithoutRepositories(t *testing.T) {
+	d, rec := reconcileDaemon(t)
+	d.Config.DumpDir = config.DumpDir{Path: "/srv/dumps", Only: true}
+	d.Config.Jobs = append(d.Config.Jobs, config.Job{Name: "shop", Type: config.JobMySQL, Timeout: time.Minute})
+
+	recordRun(t, d, store.BackupRun{Job: "shop", Repository: backup.DumpDirName, Error: "dump failed"})
+	recordRun(t, d, store.BackupRun{Job: "site", Repository: backup.DumpDirName, Error: "never a files job"})
+	d.ReconcileBackups(context.Background())
+
+	if got := rec.titles(); len(got) != 1 || got[0] != "CRITICAL Backup shop to dump_dir failed" {
+		t.Fatalf("a failed dump_dir run by hand must reach the alerts, and only for a database job, got %v", got)
+	}
+}

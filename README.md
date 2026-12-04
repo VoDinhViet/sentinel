@@ -132,6 +132,7 @@ dump_dir:
   path: /srv/dumps               # đường dẫn tuyệt đối; tạo sẵn với đúng chủ sở hữu, nhóm và quyền
   keep: 14                       # giữ bao nhiêu thư mục ngày cho mỗi job (mặc định 14)
   timezone: Asia/Ho_Chi_Minh     # múi giờ đặt tên ngày (mặc định: giờ của máy)
+  only: false                    # true: job database không khai báo repository thì chỉ ghi file (xem dưới)
 ```
 
 Cấu trúc: `<path>/<YYYY-MM-DD>/<job>/<file>`:
@@ -148,6 +149,7 @@ Cấu trúc: `<path>/<YYYY-MM-DD>/<job>/<file>`:
 - **File không mã hoá.** Bảo vệ bằng quyền thư mục (tạo `path` với nhóm chỉ đọc, ví dụ `install -d -m 2750 -o root -g <nhóm> /srv/dumps`; với `UMask=0027` của unit, file ghi ra có quyền `0640`) và mã hoá đĩa ở máy nhận.
 - Lần chạy này ghi trong lịch sử với repository tên `dump_dir` và không có snapshot (`backup run`, `status`). `backup list` và `backup restore` chỉ nói về restic. `sentinel doctor` kiểm thư mục này, và daemon cảnh báo khi ổ chứa nó gần đầy.
 - Job `files` không bị ảnh hưởng.
+- **Chỉ một đích (`only: true`).** Job database không có `repositories:` riêng sẽ **không** nhận `defaults.repositories` nữa, chỉ ghi file thường: không có snapshot restic, không cần mật khẩu restic. Job vẫn khai báo `repositories:` thì vẫn ghi cả hai. Job `files` vẫn cần repository. Vì không có repository, `backup list`, `backup restore` không dùng được cho job này: nạp file bằng lệnh ở bảng trên. Chạy `sentinel status` thấy đúng một dòng `dump_dir` cho mỗi job.
 
 ### Google Drive
 

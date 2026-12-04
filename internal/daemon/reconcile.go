@@ -8,6 +8,7 @@ import (
 
 	"sentinel/internal/alert"
 	"sentinel/internal/backup"
+	"sentinel/internal/config"
 	"sentinel/internal/store"
 )
 
@@ -67,6 +68,9 @@ func (d *Daemon) reconcileJob(ctx context.Context, jobName string) {
 func (d *Daemon) configured(run store.BackupRun) bool {
 	for _, job := range d.Config.Jobs {
 		if job.Name == run.Job {
+			if run.Repository == backup.DumpDirName {
+				return d.Config.DumpDir.On() && job.Type != config.JobFiles
+			}
 			return slices.Contains(job.Repositories, run.Repository)
 		}
 	}

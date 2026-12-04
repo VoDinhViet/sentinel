@@ -47,6 +47,8 @@ repositories:
 #   path: /srv/dumps
 #   keep: 14                      # dated folders kept per job (default 14)
 #   timezone: Asia/Ho_Chi_Minh    # names the day of a folder (default: this machine's)
+#   only: true                    # a database job that lists no repositories writes the files alone
+#                                 # (no restic, no default repositories); files jobs still need one
 
 # A job that leaves out schedule, repositories or retention takes them from here.
 # Schedules: "daily 02:00", "weekly sun 03:00", "monthly 1 04:00", "hourly :15", "every 6h",

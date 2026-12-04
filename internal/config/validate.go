@@ -129,7 +129,7 @@ func mysqlFilterErrors(where string, settings *MySQL) []error {
 
 func (c *Config) jobRepositoryErrors(where string, job Job) []error {
 	var errs []error
-	if len(job.Repositories) == 0 {
+	if len(job.Repositories) == 0 && !c.DumpDir.Replaces(&job) {
 		errs = append(errs, fmt.Errorf("%s: at least one repository is required: list repositories: on the job or set defaults.repositories (known: %s)",
 			where, strings.Join(slices.Sorted(maps.Keys(c.Repositories)), ", ")))
 	}

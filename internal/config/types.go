@@ -51,10 +51,17 @@ type DumpDir struct {
 	// Timezone names the day of a folder (an IANA name, e.g. Asia/Ho_Chi_Minh); empty means the
 	// time zone of this machine.
 	Timezone string `yaml:"timezone"`
+	// Only makes a database job that lists no repositories of its own write the dump directory alone,
+	// instead of getting the default repositories too. A job that lists repositories still uses them.
+	Only bool `yaml:"only"`
 }
 
 // On says the dump directory is in use.
 func (d DumpDir) On() bool { return d.Path != "" }
+
+// Replaces says the job writes the dump directory instead of a default repository: a database job,
+// with Only set. Such a job has no repository unless it lists one.
+func (d DumpDir) Replaces(job *Job) bool { return d.On() && d.Only && job.Type != JobFiles }
 
 // Kept is how many dated folders of a job are kept.
 func (d DumpDir) Kept() int {

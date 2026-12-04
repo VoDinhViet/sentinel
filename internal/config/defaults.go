@@ -132,7 +132,7 @@ func (c *Config) inheritDefaults(job *Job) {
 	if job.Schedule == "" && c.Defaults.Schedule != "" {
 		job.Schedule, job.Inherited.Schedule = c.Defaults.Schedule, true
 	}
-	if len(job.Repositories) == 0 {
+	if len(job.Repositories) == 0 && !c.DumpDir.Replaces(job) {
 		switch {
 		case len(c.Defaults.Repositories) > 0:
 			job.Repositories, job.Inherited.Repositories = slices.Clone(c.Defaults.Repositories), true
