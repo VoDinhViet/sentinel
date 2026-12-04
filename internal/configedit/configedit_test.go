@@ -384,3 +384,34 @@ func TestProblemsListsEveryFieldAtFaultOnce(t *testing.T) {
 		t.Errorf("problem fields = %s, want %s", got, want)
 	}
 }
+
+func TestEditingAMySQLJobKeepsItsTableFilters(t *testing.T) {
+	const filtered = `repositories:
+  local: { url: /var/backups/repo, password: "${RESTIC_PW}" }
+jobs:
+  - name: taixiu
+    type: mysql
+    repositories: [local]
+    mysql: { host: 127.0.0.1, port: 3306, user: backup, password: "${MYSQL_PW}", database: minigame, tables: [orders], where: "user_id=1" }
+  - name: core
+    type: mysql
+    repositories: [local]
+    mysql: { host: 127.0.0.1, port: 3306, user: backup, password: "${MYSQL_PW}", database: minigame, ignore_tables: [orders] }
+`
+	path := writeConfig(t, filtered)
+	listing, err := List(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := listing.Jobs[0]
+	job.Schedule = "0 3 * * *"
+	if err := Save(path, "taixiu", job); err != nil {
+		t.Fatal(err)
+	}
+	text := readFile(t, path)
+	for _, want := range []string{"tables: [orders]", `where: "user_id=1"`, "ignore_tables: [orders]"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("an edit must keep %q:\n%s", want, text)
+		}
+	}
+}

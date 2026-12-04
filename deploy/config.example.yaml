@@ -64,6 +64,13 @@ jobs:
   #   type: mysql
   #   schedule: daily 02:15
   #   mysql: { host: localhost, port: 3306, user: root, password: "${MYSQL_PWD}", database: shop }
+  #
+  # Dump only part of a database: tables (only these), ignore_tables (all but these; not both) and
+  # where (a one-line SQL condition for the rows of every dumped table, so use it with tables).
+  # A big log table can be split in two jobs of the same database; each restores from its own snapshot.
+  # - name: shop-orders-of-people
+  #   type: mysql
+  #   mysql: { host: 127.0.0.1, user: backup, password: "${MYSQL_PWD}", database: shop, tables: [orders], where: "is_bot=0" }
 
   # MongoDB: needs mongodump (mongodb-database-tools); dumps one database as a gzip archive.
   # - name: crm

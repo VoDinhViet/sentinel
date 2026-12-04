@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -58,7 +59,38 @@ func (c *Config) jobErrors() []error {
 		if rule := job.Retention.negativeRule(); rule != "" && !job.Inherited.Retention {
 			errs = append(errs, fmt.Errorf("%s: retention.%s must not be negative", where, rule))
 		}
+		errs = append(errs, mysqlFilterErrors(where, job.MySQL)...)
 		errs = append(errs, c.jobRepositoryErrors(where, job)...)
+	}
+	return errs
+}
+
+// tableName is what a table of a mysql job may be called: letters, digits, underscore and dollar sign,
+// which keeps a name from carrying an option or a database prefix into the dump command.
+var tableName = regexp.MustCompile(`^[0-9A-Za-z_$]+$`)
+
+// mysqlFilterErrors checks the tables, ignore_tables and where of a mysql job.
+func mysqlFilterErrors(where string, settings *MySQL) []error {
+	if settings == nil {
+		return nil
+	}
+	var errs []error
+	if len(settings.Tables) > 0 && len(settings.IgnoreTables) > 0 {
+		errs = append(errs, fmt.Errorf("%s: mysql.tables and mysql.ignore_tables cannot be set together", where))
+	}
+	lists := []struct {
+		field string
+		names []string
+	}{{"tables", settings.Tables}, {"ignore_tables", settings.IgnoreTables}}
+	for _, list := range lists {
+		for _, name := range list.names {
+			if !tableName.MatchString(name) {
+				errs = append(errs, fmt.Errorf("%s: mysql.%s: %q is not a table name (letters, digits, _ and $ only)", where, list.field, name))
+			}
+		}
+	}
+	if strings.ContainsAny(settings.Where, "\r\n\x00") {
+		errs = append(errs, fmt.Errorf("%s: mysql.where must be one line", where))
 	}
 	return errs
 }

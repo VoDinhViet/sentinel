@@ -244,6 +244,14 @@ type MySQL struct {
 	// TLS is "" (the client's default), "disabled" or "required". Recent
 	// MariaDB clients insist on TLS and fail against a server that has none.
 	TLS string `yaml:"tls" validate:"omitempty,oneof=disabled required"`
+	// Tables limits the dump to these tables of Database; empty means every table. It cannot be
+	// combined with IgnoreTables.
+	Tables []string `yaml:"tables"`
+	// IgnoreTables leaves these tables of Database out of the dump (their structure too).
+	IgnoreTables []string `yaml:"ignore_tables"`
+	// Where is a condition every dumped table's rows must meet, passed to the dump tool as --where.
+	// It is SQL the operator wrote; it needs a column every dumped table has, so name the tables.
+	Where string `yaml:"where"`
 }
 
 type MongoDB struct {

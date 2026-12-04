@@ -99,6 +99,30 @@ defaults:
 
 Mỗi backup chỉ `forget` các snapshot hết hạn giữ; dung lượng của chúng được trả lại khi daemon chạy `restic prune` trên từng repository, mặc định mỗi tuần một lần (`prune_schedule: weekly sat 03:00`, đặt `manual` để tắt). Prune đọc cả repository và giữ khoá độc quyền nên không chạy sau mỗi backup. Backup chạy bằng CLI (`backup run`, kể cả `--detach`) không có daemon đứng sau nên vẫn prune ngay sau retention như trước. Prune lỗi thì có cảnh báo `prune:<repository>`.
 
+Job `mysql` luôn dump với `--default-character-set=utf8mb4` để không mất ký tự 4 byte (emoji) trong cột `utf8mb4`; client dump mặc định là `utf8` và sẽ biến chúng thành `?`.
+
+### Chỉ backup một phần database MySQL/MariaDB
+
+Mặc định job `mysql` dump cả database. Khối `mysql:` có thêm ba khoá để dump một phần:
+
+| Khoá | Ý nghĩa |
+|---|---|
+| `tables` | chỉ dump các bảng này |
+| `ignore_tables` | dump mọi bảng trừ các bảng này (không dùng cùng `tables`) |
+| `where` | điều kiện SQL một dòng cho các dòng của mọi bảng được dump, truyền cho `--where` nên chỉ dùng cùng `tables` |
+
+Tên bảng chỉ gồm chữ, số, `_` và `$`. Một bảng log rất lớn có thể tách thành hai job cùng database: một job `ignore_tables` cho phần còn lại, một job `tables` + `where` cho các dòng cần giữ. Mỗi job có snapshot riêng và file `<database>.sql` riêng, nên khi khôi phục hãy `--target` vào thư mục khác nhau.
+
+```yaml
+jobs:
+  - name: shop-core
+    type: mysql
+    mysql: { host: 127.0.0.1, user: backup, password: "${MYSQL_PWD}", database: shop, ignore_tables: [events] }
+  - name: shop-events-of-people
+    type: mysql
+    mysql: { host: 127.0.0.1, user: backup, password: "${MYSQL_PWD}", database: shop, tables: [events], where: "is_bot=0" }
+```
+
 ### Google Drive
 
 Chạy bằng root (vì service chạy bằng root):

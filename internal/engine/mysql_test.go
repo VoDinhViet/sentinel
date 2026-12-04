@@ -47,7 +47,7 @@ func TestMySQLDumpKeepsPasswordOutOfArgv(t *testing.T) {
 	if dump.Command[0] != "mysqldump" || !strings.HasPrefix(dump.Command[1], "--defaults-extra-file=") {
 		t.Fatalf("--defaults-extra-file must come first: %v", dump.Command)
 	}
-	for _, want := range []string{"--single-transaction", "--routines", "--triggers", "--events", "--hex-blob"} {
+	for _, want := range []string{"--single-transaction", "--routines", "--triggers", "--events", "--hex-blob", "--default-character-set=utf8mb4"} {
 		if !slices.Contains(dump.Command, want) {
 			t.Errorf("missing %s: %v", want, dump.Command)
 		}
@@ -129,5 +129,60 @@ func TestMySQLTLSOption(t *testing.T) {
 		if has := strings.Contains(string(content), "ssl"); has != (want != "") || !strings.Contains(string(content), want) {
 			t.Errorf("tls %q: option file = %q", tls, content)
 		}
+	}
+}
+
+func TestMySQLDumpFilters(t *testing.T) {
+	fakeTools(t, "mariadb-dump from 10.6.18-MariaDB", "mariadb-dump")
+	mysqlEngine, _ := For(config.JobMySQL)
+	cases := []struct {
+		name     string
+		tables   []string
+		ignore   []string
+		where    string
+		wantTail []string
+	}{
+		{name: "no filter", wantTail: []string{"--", "shop"}},
+		{name: "ignore tables", ignore: []string{"logs", "audit"},
+			wantTail: []string{"--ignore-table=shop.logs", "--ignore-table=shop.audit", "--", "shop"}},
+		{name: "only tables with where", tables: []string{"orders", "payments"}, where: "user_id=1",
+			wantTail: []string{"--where=user_id=1", "--", "shop", "orders", "payments"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			job := mysqlJob()
+			job.MySQL.Tables, job.MySQL.IgnoreTables, job.MySQL.Where = tc.tables, tc.ignore, tc.where
+			dump, err := mysqlEngine.Dump(job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dump.Cleanup()
+			if got := dump.Command[len(dump.Command)-len(tc.wantTail):]; !slices.Equal(got, tc.wantTail) {
+				t.Errorf("command tail = %v, want %v", got, tc.wantTail)
+			}
+			if dump.Filename != "shop.sql" {
+				t.Errorf("filename = %q", dump.Filename)
+			}
+		})
+	}
+}
+
+func TestMySQLLightDumpKeepsFiltersBeforeSeparator(t *testing.T) {
+	fakeTools(t, "", "mariadb-dump")
+	mysqlEngine, _ := For(config.JobMySQL)
+	job := mysqlJob()
+	job.MySQL.Tables, job.MySQL.Where = []string{"orders"}, "user_id=1"
+	dump, err := mysqlEngine.Dump(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dump.Cleanup()
+	light := mysqlEngine.(interface{ LightDump(Dump) Dump }).LightDump(dump)
+	separator := slices.Index(light.Command, "--")
+	if separator < 0 || !slices.Contains(light.Command[:separator], "--no-data") || !slices.Contains(light.Command[:separator], "--where=user_id=1") {
+		t.Errorf("light dump = %v", light.Command)
+	}
+	if !slices.Equal(light.Command[separator:], []string{"--", "shop", "orders"}) {
+		t.Errorf("light dump tail = %v", light.Command[separator:])
 	}
 }

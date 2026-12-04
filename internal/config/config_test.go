@@ -593,3 +593,38 @@ func TestAPITokenIsCheckedAfterTheVariableIsExpanded(t *testing.T) {
 		t.Errorf("a long value is accepted: %v", err)
 	}
 }
+
+func TestMySQLTableFilters(t *testing.T) {
+	const template = `
+repositories: { r: { url: /tmp/r, password: p } }
+jobs:
+  - name: a
+    type: mysql
+    repositories: [r]
+    mysql: { database: shop, %s }
+`
+	cases := []struct {
+		name    string
+		filters string
+		wantErr string
+	}{
+		{name: "none", filters: "tls: disabled"},
+		{name: "tables with where", filters: `tables: [orders, pay_2024], where: "user_id=1"`},
+		{name: "ignore tables", filters: `ignore_tables: [logs, "t$1"]`},
+		{name: "both lists", filters: `tables: [a], ignore_tables: [b]`, wantErr: "cannot be set together"},
+		{name: "table with option", filters: `tables: ["--all-databases"]`, wantErr: "is not a table name"},
+		{name: "table with database prefix", filters: `ignore_tables: ["other.logs"]`, wantErr: "is not a table name"},
+		{name: "where on two lines", filters: `where: "a=1\nOR 1=1"`, wantErr: "must be one line"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(fmt.Sprintf(template, tc.filters)))
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Errorf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Errorf("error = %v, want one containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
